@@ -5,6 +5,7 @@ using OmenIsland.App.Services.Headphones;
 using OmenIsland.App.Services.Media;
 using OmenIsland.Hardware;
 using OmenIsland.Hardware.Models;
+using OmenIsland.Hardware.Power;
 using OmenIsland.Hardware.Safety;
 
 namespace OmenIsland.App.Presentation;
@@ -15,6 +16,7 @@ public sealed class IslandViewModel : ObservableObject, IAsyncDisposable
     private readonly IControlConsentService _consent;
     private readonly SettingsStore? _settings;
     private readonly ThermalSafetyPolicy _safetyPolicy;
+    private readonly PowerLimitDetector _powerLimits = new();
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly CancellationTokenSource _shutdown = new();
 
@@ -38,6 +40,9 @@ public sealed class IslandViewModel : ObservableObject, IAsyncDisposable
     private bool _canControl;
     private bool _supportsManualFan;
     private bool _isBusy;
+    private bool _isPowerLimited;
+    private string _powerAlertTitle = "";
+    private string _powerAlertDetail = "";
 
     public IslandViewModel(
         IHardwareController hardware,
@@ -218,6 +223,28 @@ public sealed class IslandViewModel : ObservableObject, IAsyncDisposable
         get => _isBusy;
         private set => SetProperty(ref _isBusy, value);
     }
+
+    /// <summary>The CPU or GPU gets less power than the active profile should give.</summary>
+    public bool IsPowerLimited
+    {
+        get => _isPowerLimited;
+        private set => SetProperty(ref _isPowerLimited, value);
+    }
+
+    public string PowerAlertTitle
+    {
+        get => _powerAlertTitle;
+        private set => SetProperty(ref _powerAlertTitle, value);
+    }
+
+    public string PowerAlertDetail
+    {
+        get => _powerAlertDetail;
+        private set => SetProperty(ref _powerAlertDetail, value);
+    }
+
+    /// <summary>Raw values behind the current alert state, for island.log.</summary>
+    public string PowerDiagnostics { get; private set; } = "";
 
     public ICommand SetProfileCommand { get; }
 
@@ -469,10 +496,29 @@ public sealed class IslandViewModel : ObservableObject, IAsyncDisposable
             ? FanControlMode.Auto
             : snapshot.FanMode;
 
+        ApplyPowerState(snapshot);
+
         if (!string.IsNullOrWhiteSpace(snapshot.StatusMessage))
         {
             StatusMessage = snapshot.StatusMessage;
         }
+    }
+
+    private void ApplyPowerState(HardwareSnapshot snapshot)
+    {
+        var state = _powerLimits.Update(
+            snapshot.Power,
+            _profileKnown ? snapshot.ActiveProfile : null,
+            snapshot.Timestamp);
+        PowerDiagnostics = $"profile={snapshot.ActiveProfile} cpu={snapshot.CpuTemperatureC:0}C {snapshot.Power}";
+
+        // Texts first: the island measures itself when IsPowerLimited changes.
+        if (state.IsLimited)
+        {
+            (PowerAlertTitle, PowerAlertDetail) = PowerAlertText.Describe(state, snapshot.CpuTemperatureC);
+        }
+
+        IsPowerLimited = state.IsLimited;
     }
 
     private void RestoreCachedState()

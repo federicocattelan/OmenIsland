@@ -109,18 +109,41 @@ public partial class IslandWindow : Window
             }
         };
 
+        PropertyChangedEventHandler onPowerChanged = (_, args) =>
+        {
+            if (args.PropertyName != nameof(IslandViewModel.IsPowerLimited))
+            {
+                return;
+            }
+
+            Log($"power alert {(_viewModel.IsPowerLimited ? "on" : "off")}: {_viewModel.PowerDiagnostics}");
+
+            // This handler can run before the bindings show or hide the alert, so measure afterwards.
+            Dispatcher.BeginInvoke(
+                () =>
+                {
+                    if (IsLoaded && _stateController.State is (IslandState.Compact or IslandState.Expanded))
+                    {
+                        ApplyState(_stateController.State, false);
+                    }
+                },
+                System.Windows.Threading.DispatcherPriority.Loaded);
+        };
+
         // The view model outlives this window when the island is restarted from the tray,
         // so detach everything the window hooked into it.
         _viewModel.Calendar.LayoutChanged += onCalendarLayout;
         _viewModel.NowPlaying.PropertyChanged += onNowPlayingChanged;
         _viewModel.Headphones.PropertyChanged += onHeadphonesChanged;
         _viewModel.Calendar.PropertyChanged += onCalendarChanged;
+        _viewModel.PropertyChanged += onPowerChanged;
         Closed += (_, _) =>
         {
             _viewModel.Calendar.LayoutChanged -= onCalendarLayout;
             _viewModel.NowPlaying.PropertyChanged -= onNowPlayingChanged;
             _viewModel.Headphones.PropertyChanged -= onHeadphonesChanged;
             _viewModel.Calendar.PropertyChanged -= onCalendarChanged;
+            _viewModel.PropertyChanged -= onPowerChanged;
             _enterTimer.Stop();
             _leaveTimer.Stop();
             StopBoundsAnimation();
@@ -395,7 +418,8 @@ public partial class IslandWindow : Window
         var mode = (_viewModel.NowPlaying.IsActive ? 1 : 0)
             | (_viewModel.NowPlaying.ShowVisualizer ? 2 : 0)
             | (_viewModel.Calendar.HasCompactEvent ? 4 : 0)
-            | (_viewModel.Headphones.IsConnected ? 8 : 0);
+            | (_viewModel.Headphones.IsConnected ? 8 : 0)
+            | (_viewModel.IsPowerLimited ? 16 : 0);
         if (mode == _compactMode &&
             _stableCompactWidth > 0 &&
             Math.Abs(measured - _stableCompactWidth) < 8)
@@ -490,6 +514,7 @@ public partial class IslandWindow : Window
         yield return MetricGpu;
         yield return MetricRam;
         yield return FanRow;
+        yield return PowerBanner;
         yield return CalendarColumn;
         yield return HeadphonesColumn;
     }
@@ -619,6 +644,11 @@ public partial class IslandWindow : Window
         var shell = PaintBrush(Resources, "ShellBrush", color);
         PaintBrush(Resources, "ShellRaisedBrush", raised);
         PaintBrush(Resources, "IslandActiveBrush", accent);
+        var warning = AccentColor.IsDark(color)
+            ? Color.FromRgb(0xFF, 0xBF, 0x5E)
+            : Color.FromRgb(0x9A, 0x55, 0x00);
+        PaintBrush(Resources, "IslandWarningBrush", warning);
+        PaintBrush(Resources, "IslandWarningFillBrush", Color.FromArgb(0x1F, warning.R, warning.G, warning.B));
         PaintBrush(System.Windows.Application.Current.Resources, "IslandActiveBrush", accent);
         IdleLine.Background = shell;
 

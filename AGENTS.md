@@ -89,6 +89,25 @@ Temperatures: LibreHardwareMonitor for CPU and NVIDIA GPU. Ryzen `Tctl/Tdie` oft
 
 The first firmware write needs an in-app consent. After that, `HardwareControlAccepted` persists. Elevation is separate from consent.
 
+### Power-limit alert
+
+`PowerStatusReader` (Hardware, `Power`) reads the charger state, the NVIDIA enforced and default power limits (NVML, loaded from System32 only) and the CPU speed (PDH, English counter names). `PowerLimitDetector` decides, `PowerAlertText` words it. Compact shows only an amber "!" next to the Performance bolt; Expanded shows a banner under the fans. The colors are `IslandWarningBrush` and `IslandWarningFillBrush`, not the accent.
+
+Measured on this Victus (GPU default 60 W, every core loaded; CPU speed is relative to the base clock):
+
+| State | GPU limit | CPU speed |
+|---|---|---|
+| Performance, charger | 75 W | 117-123% |
+| Predefinita, charger | 60 W | 116-119% |
+| Eco or Silenzioso, charger | 30 W | 97-98% |
+| Performance, battery | 30 W | 93-96% |
+
+- GPU: limited when Performance or Predefinita is active and the enforced limit is below 90% of the default, or NVML reports a power brake. Eco and Silenzioso lower the limit on purpose, so they never alert.
+- CPU: limited only when loaded (50% or more) and below 80% of the base clock. It is a safety net; battery alone does not reach it.
+- The condition must last 5 s, and the wait restarts on a profile or charger change, because the firmware takes 2-4 s to settle. Unknown readings never alert.
+- Windows `% Performance Limit` and `Performance Limit Flags` stay at 100 and 0 even on battery. Do not use them.
+- Every on/off change goes to `island.log` with the raw values. The bug that leaves the GPU limited on the charger until a PC restart has not been captured yet; check that log when it happens.
+
 ## Startup
 
 One UAC prompt, then later boots should not ask again.

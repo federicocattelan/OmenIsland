@@ -1,3 +1,5 @@
+using OmenIsland.Hardware.Power;
+
 namespace OmenIsland.Hardware.Models;
 
 public enum PerformanceProfile
@@ -57,6 +59,8 @@ public sealed record HardwareSnapshot(
     bool IsStale,
     string StatusMessage)
 {
+    public PowerReadings? Power { get; init; }
+
     public static HardwareSnapshot Empty { get; } =
         new(
             null,

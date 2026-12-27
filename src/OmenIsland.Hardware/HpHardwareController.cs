@@ -1,5 +1,6 @@
 using OmenIsland.Hardware.HpWmi;
 using OmenIsland.Hardware.Models;
+using OmenIsland.Hardware.Power;
 using OmenIsland.Hardware.Telemetry;
 
 namespace OmenIsland.Hardware;
@@ -8,6 +9,7 @@ public sealed class HpHardwareController : IHardwareController
 {
     private readonly HpWmiBiosClient _wmi;
     private readonly HardwareTelemetryReader _telemetry;
+    private readonly PowerStatusReader _power = new();
     private readonly SemaphoreSlim _operationLock = new(1, 1);
 
     private bool _initialized;
@@ -226,6 +228,16 @@ public sealed class HpHardwareController : IHardwareController
             _fanMode = observedFanMode.Value;
         }
 
+        PowerReadings? power = null;
+        try
+        {
+            power = await Task.Run(_power.Read, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Without power data the island simply shows no alert.
+        }
+
         var now = DateTimeOffset.UtcNow;
         var isStale = cpuTemperature is null && gpuTemperature is null;
         var memoryLoad = MemoryStatusReader.ReadLoadPercent();
@@ -242,7 +254,10 @@ public sealed class HpHardwareController : IHardwareController
             _manualFanPercent,
             now,
             isStale,
-            status);
+            status)
+        {
+            Power = power
+        };
     }
 
     public async Task SetProfileAsync(
@@ -359,6 +374,7 @@ public sealed class HpHardwareController : IHardwareController
     {
         await RestoreAutomaticAsync();
         _telemetry.Dispose();
+        _power.Dispose();
         _wmi.Dispose();
         _operationLock.Dispose();
     }

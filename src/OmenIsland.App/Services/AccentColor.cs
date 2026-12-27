@@ -28,10 +28,12 @@ public static class AccentColor
 
         return bestContrast >= 3
             ? best
-            : RelativeLuminance(surface) < 0.4
+            : IsDark(surface)
                 ? Colors.White
                 : Color.FromRgb(20, 20, 20);
     }
+
+    public static bool IsDark(Color surface) => RelativeLuminance(surface) < 0.4;
 
     public static double Contrast(Color first, Color second)
     {
